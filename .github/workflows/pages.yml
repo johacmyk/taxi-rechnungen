@@ -1,5 +1,6 @@
 # Veröffentlicht den Ordner app/ automatisch auf GitHub Pages,
 # sobald eine neue Version auf den Zweig "main" hochgeladen wird.
+# Aufbau nach der offiziellen GitHub-Vorlage: erst hochladen (build), dann veröffentlichen (deploy).
 name: App veröffentlichen
 
 on:
@@ -14,19 +15,24 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
           path: app
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
