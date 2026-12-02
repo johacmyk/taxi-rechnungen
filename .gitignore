@@ -1,0 +1,10 @@
+# erzeugte Dateien
+dist/
+node_modules/
+
+# persönliche Claude-Einstellungen
+.claude/settings.local.json
+
+# Systemdateien
+Thumbs.db
+.DS_Store
