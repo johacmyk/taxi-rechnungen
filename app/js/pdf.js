@@ -1,9 +1,9 @@
-/* PDF-Rechnung mit jsPDF */
+/* PDF-Rechnung mit jsPDF – Design „Taxi Elfenbein“ (ruhiges A4-Blatt, DIN 5008 Form B) */
 (function (root) {
   'use strict';
   const JSPDF_URL = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
-  const GELB = [255, 200, 0], DUNKEL = [29, 29, 31], GRAU = [110, 110, 115], HELL = [246, 246, 242];
-  let logoPng = null;
+  const INK = [26, 24, 19], MUT = [108, 102, 87], LIGHT = [138, 132, 115], YEL = [246, 196, 0];
+  const LINE = [228, 221, 203], ROWLINE = [236, 230, 214], ROWBG = [250, 247, 239], FOLD = [201, 194, 174];
 
   function loadScript(src) {
     return new Promise((resolve, reject) => {
@@ -12,22 +12,6 @@
       s.src = src; s.onload = resolve;
       s.onerror = () => reject(new Error('PDF-Programm konnte nicht geladen werden. Bitte Internetverbindung prüfen.'));
       document.head.appendChild(s);
-    });
-  }
-
-  function getLogo() {
-    if (logoPng) return Promise.resolve(logoPng);
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        const c = document.createElement('canvas');
-        c.width = 320; c.height = 240;
-        c.getContext('2d').drawImage(img, 0, 0, 320, 240);
-        logoPng = c.toDataURL('image/png');
-        resolve(logoPng);
-      };
-      img.onerror = () => resolve(null);
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(root.TaxiLogo.svg({ width: 512, height: 384 }));
     });
   }
 
@@ -49,19 +33,20 @@
     return { groups, netto, ust, brutto };
   }
 
-  function checker(doc, y, h) {
-    const size = h;
-    for (let x = 0, i = 0; x < 210; x += size, i++) {
-      doc.setFillColor(...(i % 2 ? DUNKEL : GELB));
-      doc.rect(x, y, size, h / 2, 'F');
-      doc.setFillColor(...(i % 2 ? GELB : DUNKEL));
-      doc.rect(x, y + h / 2, size, h / 2, 'F');
-    }
+  /* gelbes „TAXI“-Dachschild */
+  function roofSign(doc, xRight, y) {
+    const w = 25, h = 8;
+    doc.setFillColor(...YEL);
+    doc.roundedRect(xRight - w, y, w, h, 1.3, 1.3, 'F');
+    doc.rect(xRight - w, y + h - 2, w, 2, 'F'); // untere Ecken eckiger, wie ein Dachschild
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...INK);
+    const cs = 1.1;
+    const tw = doc.getTextWidth('TAXI') + cs * 3;
+    doc.text('TAXI', xRight - w / 2 - tw / 2, y + 5.6, { charSpace: cs });
   }
 
   async function build(inv, settings) {
     await loadScript(JSPDF_URL);
-    const logo = await getLogo();
     const { jsPDF } = root.jspdf;
     const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
     const F = settings.firma || {}, B = settings.bank || {};
@@ -70,32 +55,23 @@
     doc.setProperties({ title: `Rechnung ${inv.nummer}`, author: F.name || '' });
 
     // ---- Kopf ----
-    checker(doc, 0, 6);
-    if (logo) doc.addImage(logo, 'PNG', R - 36, 13, 36, 27, 'logo', 'FAST');
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.setTextColor(...DUNKEL);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.setTextColor(...INK);
     doc.text(F.name || '', L, 24);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...GRAU);
-    const kopf = [F.strasse, F.plzOrt].filter(Boolean).join(' · ');
-    doc.text(kopf, L, 30);
-    const kontakt = [F.telefon && 'Tel. ' + F.telefon, F.email].filter(Boolean).join(' · ');
-    if (kontakt) doc.text(kontakt, L, 35);
-    doc.setFillColor(...GELB); doc.rect(L, 39, 28, 1.6, 'F');
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...MUT);
+    doc.text([F.strasse, F.plzOrt].filter(Boolean).join(', '), L, 30);
+    roofSign(doc, R, 17);
 
-    // ---- Empfänger ----
-    doc.setFontSize(7.5); doc.setTextColor(...GRAU);
-    doc.text([F.name, F.strasse, F.plzOrt].filter(Boolean).join(' · '), L, 52);
-    doc.setDrawColor(200); doc.setLineWidth(0.2); doc.line(L, 53.2, L + 85, 53.2);
+    // ---- Empfänger (Fensterbereich) ----
+    doc.setFontSize(7); doc.setTextColor(...LIGHT);
+    doc.text([F.name, F.strasse, F.plzOrt].filter(Boolean).join(', '), L, 50);
     const r = inv.empfaenger || {};
-    doc.setFontSize(11); doc.setTextColor(...DUNKEL);
-    let ry = 60;
-    doc.setFont('helvetica', 'bold'); doc.text(r.name || '', L, ry); ry += 5.5;
-    doc.setFont('helvetica', 'normal');
-    for (const z of [r.zusatz, r.strasse, r.plzOrt]) { if (z) { doc.text(z, L, ry); ry += 5.5; } }
+    let ry = 57;
+    doc.setFontSize(11); doc.setTextColor(...INK);
+    doc.setFont('helvetica', 'bold'); doc.text(r.name || '', L, ry); ry += 5.4;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
+    for (const z of [r.zusatz, r.strasse, r.plzOrt]) { if (z) { doc.text(z, L, ry); ry += 5.2; } }
 
-    // ---- Infobox rechts ----
-    const bx = 110, bw = R - bx;
-    doc.setFillColor(...HELL); doc.roundedRect(bx, 48, bw, 38, 2, 2, 'F');
-    doc.setFillColor(...GELB); doc.rect(bx, 48, 1.8, 38, 'F');
+    // ---- Rechnungsdaten rechts ----
     const zeitraum = (() => {
       const ds = inv.positionen.map((p) => p.datum).filter(Boolean).sort();
       if (!ds.length) return '';
@@ -108,151 +84,157 @@
       ['Steuernummer', F.steuernr || ''],
       r.kuerzel ? ['Kunden-Kürzel', r.kuerzel] : null
     ].filter(Boolean);
+    const mx = 118, my = 51, mh = 5.6;
+    doc.setDrawColor(...LINE); doc.setLineWidth(0.3);
+    doc.line(mx, my - 4, mx, my + (info.length - 1) * mh + 1.5);
     doc.setFontSize(9);
     info.forEach(([k, v], i) => {
-      const y = 55 + i * 6.6;
-      doc.setFont('helvetica', 'normal'); doc.setTextColor(...GRAU); doc.text(k, bx + 5, y);
-      doc.setFont('helvetica', 'bold'); doc.setTextColor(...DUNKEL); doc.text(v, R - 4, y, { align: 'right' });
+      const y = my + i * mh;
+      doc.setFont('helvetica', 'normal'); doc.setTextColor(...LIGHT); doc.text(k, mx + 4, y);
+      doc.setFont('helvetica', 'bold'); doc.setTextColor(...INK); doc.text(v, R, y, { align: 'right' });
     });
 
     // ---- Titel ----
-    let y = 100;
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...DUNKEL);
+    let y = 98;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(24); doc.setTextColor(...INK);
     doc.text(`Rechnung Nr. ${inv.nummer}`, L, y);
-    y += 7;
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(60);
+    y += 7.5;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(74, 70, 60);
     const intro = doc.splitTextToSize(settings.einleitung || 'Vielen Dank für Ihren Auftrag. Für die folgenden Taxifahrten berechne ich Ihnen:', W);
-    doc.text(intro, L, y); y += intro.length * 4.6 + 4;
+    doc.text(intro, L, y); y += intro.length * 4.6 + 5;
 
     // ---- Tabelle ----
     const cols = [
-      { k: 'pos', t: 'Pos.', w: 8 },
-      { k: 'datum', t: 'Datum', w: 19 },
-      { k: 'strecke', t: 'Fahrt (Start – Ziel)', w: 58 },
-      { k: 'fahrgast', t: 'Fahrgast', w: 37 },
-      { k: 'satz', t: 'USt-Satz', w: 13, a: 'right' },
+      { k: 'pos', t: 'Pos.', w: 9 },
+      { k: 'datum', t: 'Datum', w: 20 },
+      { k: 'strecke', t: 'Fahrt (Start – Ziel)', w: 57 },
+      { k: 'fahrgast', t: 'Fahrgast', w: 36 },
+      { k: 'satz', t: 'USt', w: 14, a: 'right' },
       { k: 'netto', t: 'Netto', w: 17, a: 'right' },
-      { k: 'brutto', t: 'Brutto', w: 18, a: 'right' }
+      { k: 'brutto', t: 'Brutto', w: 17, a: 'right' }
     ];
     const head = () => {
-      doc.setFillColor(...DUNKEL); doc.rect(L, y, W, 8, 'F');
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...GELB);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...LIGHT);
       let x = L;
       for (const c of cols) {
-        const tx = c.a === 'right' ? x + c.w - 1.5 : x + 1.5;
-        doc.text(c.t, tx, y + 5.4, { align: c.a === 'right' ? 'right' : 'left' });
+        doc.text(c.t, c.a === 'right' ? x + c.w - 1.5 : x + 1.5, y, { align: c.a === 'right' ? 'right' : 'left' });
         x += c.w;
       }
-      y += 8;
+      y += 2.4;
+      doc.setDrawColor(...INK); doc.setLineWidth(0.3); doc.line(L, y, R, y);
     };
     const PAGE_BOTTOM = 262;
-    const newPage = () => {
-      doc.addPage(); checker(doc, 0, 4); y = 16;
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...GRAU);
-      doc.text(`Rechnung Nr. ${inv.nummer} – Fortsetzung`, L, y); y += 5;
-      head();
+    const newPage = (withHead) => {
+      doc.addPage(); y = 22;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...LIGHT);
+      doc.text(`Rechnung Nr. ${inv.nummer} – Fortsetzung`, L, y);
+      roofSign(doc, R, 16);
+      y += 12;
+      if (withHead) head();
     };
     head();
-    doc.setFontSize(8.8);
     inv.positionen.forEach((p, i) => {
       const s = root.Parse.splitGross(p.bruttoCent || 0, p.mwst);
+      doc.setFontSize(9);
       const cell = {
         pos: [String(i + 1)],
         datum: [fmtDate(p.datum)].concat(p.zeit ? [p.zeit + ' Uhr'] : []),
-        strecke: doc.splitTextToSize(`${p.start || ''}${p.ziel ? ' – ' + p.ziel : ''}`, 58 - 3),
-        fahrgast: doc.splitTextToSize(p.fahrgast || '', 37 - 3),
+        strecke: doc.splitTextToSize(`${p.start || ''}${p.ziel ? ' – ' + p.ziel : ''}`, 57 - 3),
+        fahrgast: doc.splitTextToSize(p.fahrgast || '', 36 - 3),
         satz: [p.mwst + ' %'], netto: [eur(s.netto)], brutto: [eur(s.brutto)]
       };
       const nLines = Math.max(...Object.values(cell).map((a) => a.length));
-      const h = nLines * 3.9 + 3.4;
-      if (y + h > PAGE_BOTTOM) newPage();
-      if (i % 2 === 1) { doc.setFillColor(...HELL); doc.rect(L, y, W, h, 'F'); }
+      const h = nLines * 4 + 4.6;
+      if (y + h > PAGE_BOTTOM) newPage(true);
+      if (i % 2 === 1) { doc.setFillColor(...ROWBG); doc.rect(L, y, W, h, 'F'); }
       let x = L;
       for (const c of cols) {
-        doc.setFont('helvetica', c.k === 'brutto' || c.k === 'strecke' ? 'bold' : 'normal');
-        doc.setTextColor(...(c.k === 'datum' || c.k === 'pos' ? [90, 90, 95] : DUNKEL));
         const lines = cell[c.k];
         lines.forEach((ln, li) => {
-          if (c.k === 'datum' && li > 0) { doc.setFontSize(7.6); doc.setTextColor(...GRAU); }
-          const tx = c.a === 'right' ? x + c.w - 1.5 : x + 1.5;
-          doc.text(ln, tx, y + 4.6 + li * 3.9, { align: c.a === 'right' ? 'right' : 'left' });
-          doc.setFontSize(8.8);
+          const small = c.k === 'datum' && li > 0;
+          doc.setFont('helvetica', (c.k === 'strecke' || c.k === 'brutto') ? 'bold' : 'normal');
+          doc.setFontSize(small ? 7.8 : 9);
+          doc.setTextColor(...(small || c.k === 'pos' ? LIGHT : INK));
+          doc.text(ln, c.a === 'right' ? x + c.w - 1.5 : x + 1.5, y + 5.4 + li * 4, { align: c.a === 'right' ? 'right' : 'left' });
         });
         x += c.w;
       }
       y += h;
+      doc.setDrawColor(...ROWLINE); doc.setLineWidth(0.25); doc.line(L, y, R, y);
     });
-    doc.setDrawColor(...DUNKEL); doc.setLineWidth(0.4); doc.line(L, y, R, y);
 
     // ---- Summen ----
     const t = totals(inv.positionen);
     const rates = Object.keys(t.groups).map(Number).sort((a, b) => a - b);
     const sumRows = [];
     for (const rt of rates) {
-      sumRows.push([`Nettobetrag (${rt} % USt)`, eur(t.groups[rt].netto)]);
+      sumRows.push([`Nettobetrag ${rt} %`, eur(t.groups[rt].netto)]);
       sumRows.push([`Umsatzsteuer ${rt} %`, eur(t.groups[rt].ust)]);
     }
-    if (rates.length > 1) sumRows.unshift(['Summe netto', eur(t.netto)]);
-    const needed = sumRows.length * 5.6 + 18 + 40;
-    if (y + needed > PAGE_BOTTOM + 8) newPageNoHead();
-    function newPageNoHead() { doc.addPage(); checker(doc, 0, 4); y = 20; }
-    y += 7;
-    const sx = 115;
-    doc.setFontSize(9.5);
+    if (y + sumRows.length * 5.4 + 50 > PAGE_BOTTOM + 8) newPage(false);
+    y += 8;
+    const sx = 112;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
     for (const [k, v] of sumRows) {
-      doc.setFont('helvetica', 'normal'); doc.setTextColor(...GRAU); doc.text(k, sx, y);
-      doc.setTextColor(...DUNKEL); doc.text(v, R - 2, y, { align: 'right' });
-      y += 5.6;
+      doc.setTextColor(...MUT); doc.text(k, sx, y);
+      doc.setTextColor(...INK); doc.text(v, R, y, { align: 'right' });
+      y += 5.4;
     }
-    y += 1;
-    doc.setFillColor(...GELB); doc.roundedRect(sx - 3, y - 1, R - sx + 3, 10, 1.5, 1.5, 'F');
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5); doc.setTextColor(...DUNKEL);
-    doc.text('Gesamtbetrag (brutto)', sx, y + 5.8);
-    doc.text(eur(t.brutto), R - 2, y + 5.8, { align: 'right' });
-    y += 18;
+    y += 0.6;
+    doc.setDrawColor(...INK); doc.setLineWidth(0.6); doc.line(sx, y, R, y);
+    y += 8.4;
+    const total = eur(t.brutto);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(19);
+    const tw = doc.getTextWidth(total);
+    doc.setFillColor(...YEL); doc.rect(R - tw - 0.8, y - 2.6, tw + 1.6, 3.6, 'F'); // gelbe Unterstreichung
+    doc.setTextColor(...INK); doc.text(total, R, y, { align: 'right' });
+    doc.setFontSize(10.5); doc.text('Gesamtbetrag brutto', sx, y);
+    y += 14;
 
     // ---- Zahlungshinweis ----
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(50);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...INK);
     const ziel = settings.zahlungsziel != null ? Number(settings.zahlungsziel) : 14;
     let faellig = '';
     if (inv.datum && ziel > 0) {
       const d = new Date(inv.datum + 'T12:00:00'); d.setDate(d.getDate() + ziel);
       faellig = fmtDate(root.Parse.isoDate(d));
     }
+    const konto = B.iban ? ' auf das unten genannte Konto' : '';
     const pay = ziel > 0
-      ? `Bitte überweisen Sie den Gesamtbetrag bis zum ${faellig} unter Angabe der Rechnungsnummer ${inv.nummer} auf das unten genannte Konto.`
-      : `Bitte überweisen Sie den Gesamtbetrag umgehend unter Angabe der Rechnungsnummer ${inv.nummer} auf das unten genannte Konto.`;
-    const payLines = doc.splitTextToSize(pay, W);
-    doc.text(payLines, L, y); y += payLines.length * 4.8 + 3;
-    if (B.iban) {
-      doc.setFillColor(...HELL); doc.roundedRect(L, y, W, 14, 2, 2, 'F');
-      doc.setFontSize(9.5); doc.setTextColor(...DUNKEL);
-      doc.setFont('helvetica', 'bold'); doc.text('Bankverbindung', L + 4, y + 5.5);
-      doc.setFont('helvetica', 'normal');
-      doc.text([`Kontoinhaber: ${B.inhaber || F.name || ''}`, B.bank ? `Bank: ${B.bank}` : ''].filter(Boolean).join('   ·   '), L + 4, y + 10.5);
-      doc.text([`IBAN: ${B.iban}`, B.bic ? `BIC: ${B.bic}` : ''].filter(Boolean).join('   ·   '), R - 4, y + 5.5, { align: 'right' });
-      y += 18;
-    }
+      ? `Bitte überweisen Sie den Gesamtbetrag bis zum ${faellig} unter Angabe der Rechnungsnummer ${inv.nummer}${konto}.`
+      : `Bitte überweisen Sie den Gesamtbetrag umgehend unter Angabe der Rechnungsnummer ${inv.nummer}${konto}.`;
+    const payLines = doc.splitTextToSize(pay, 145);
+    doc.text(payLines, L, y); y += payLines.length * 4.8 + 4;
     if (settings.schlusstext) {
-      doc.setFontSize(10); doc.setTextColor(50);
       const sl = doc.splitTextToSize(settings.schlusstext, W);
-      if (y + sl.length * 4.8 < PAGE_BOTTOM + 8) doc.text(sl, L, y + 2);
+      if (y + sl.length * 4.8 < PAGE_BOTTOM + 8) doc.text(sl, L, y);
     }
 
-    // ---- Fußzeile auf jeder Seite ----
+    // ---- Fußzeile, Falzmarken und Seitenzahl auf jeder Seite ----
     const pages = doc.getNumberOfPages();
+    const colW = W / 4;
+    const foot = [
+      [F.name || '', [F.strasse, F.plzOrt].filter(Boolean)],
+      ['Kontakt', [F.telefon && 'Tel. ' + F.telefon, F.email].filter(Boolean)],
+      ['Bankverbindung', [B.iban && 'IBAN ' + B.iban, B.bic && 'BIC ' + B.bic, B.bank].filter(Boolean)],
+      ['Steuer', F.steuernr ? ['Steuernummer', F.steuernr] : []]
+    ].filter(([, lines]) => lines.length);
     for (let pg = 1; pg <= pages; pg++) {
       doc.setPage(pg);
-      const fy = 276;
-      doc.setDrawColor(...GELB); doc.setLineWidth(0.8); doc.line(L, fy, R, fy);
-      doc.setFontSize(7.5); doc.setTextColor(...GRAU); doc.setFont('helvetica', 'normal');
-      const col1 = [F.name, F.strasse, F.plzOrt].filter(Boolean);
-      const col2 = [F.steuernr && 'Steuernummer: ' + F.steuernr, F.telefon && 'Tel.: ' + F.telefon, F.email && 'E-Mail: ' + F.email].filter(Boolean);
-      const col3 = [B.bank, B.iban && 'IBAN: ' + B.iban, B.bic && 'BIC: ' + B.bic].filter(Boolean);
-      doc.text(col1, L, fy + 5);
-      doc.text(col2, L + 58, fy + 5);
-      doc.text(col3, L + 116, fy + 5);
-      doc.text(`Seite ${pg} von ${pages}`, R, 292, { align: 'right' });
+      doc.setDrawColor(...FOLD); doc.setLineWidth(0.25);
+      doc.line(0, 105, 4, 105); doc.line(0, 210, 4, 210);
+      const fy = 274;
+      doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(L, fy, R, fy);
+      foot.forEach(([title, lines], i) => {
+        const x = L + i * colW;
+        doc.setFontSize(7.6);
+        doc.setFont('helvetica', 'bold'); doc.setTextColor(...INK); doc.text(title, x, fy + 4.6);
+        doc.setFont('helvetica', 'normal'); doc.setTextColor(...MUT);
+        const wrapped = [].concat(...lines.map((ln) => doc.splitTextToSize(ln, colW - 3)));
+        wrapped.slice(0, 4).forEach((ln, li) => doc.text(ln, x, fy + 8.4 + li * 3.4));
+      });
+      doc.setFontSize(7.6); doc.setTextColor(...LIGHT);
+      doc.text(`Seite ${pg} von ${pages}`, R, 290, { align: 'right' });
     }
     return doc;
   }

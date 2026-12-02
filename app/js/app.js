@@ -180,7 +180,7 @@
     const v = $('#view');
     v.innerHTML = VIEWS[tab]();
     if (AFTER[tab]) AFTER[tab]();
-    $('#brandName').textContent = S.settings.firma.name || 'Taxi';
+    $('#brandName').textContent = S.settings.firma.name || 'Taxi Rechnungen';
   }
 
   // ---------- Fahrt-Formular ----------
@@ -193,33 +193,56 @@
     t = t || {};
     const mw = t.mwst != null ? t.mwst : S.settings.standardMwst;
     return `
-      <div class="grid2">
+      <div class="grid2 keep">
         <div><label for="${p}datum">Datum</label><input type="date" id="${p}datum" value="${esc(t.datum || today())}"></div>
         <div><label for="${p}zeit">Uhrzeit</label><input type="time" id="${p}zeit" value="${esc(t.zeit || '')}"></div>
       </div>
-      <label for="${p}start">Start</label><input id="${p}start" value="${esc(t.start || '')}" placeholder="z. B. Hotel Kurpark" autocomplete="off">
-      <label for="${p}ziel">Ziel</label><input id="${p}ziel" value="${esc(t.ziel || '')}" placeholder="z. B. Bürozentrum" autocomplete="off">
+      <div class="route">
+        <div class="stop"><label for="${p}start">Start</label><input id="${p}start" value="${esc(t.start || '')}" placeholder="z. B. Hotel Kurpark" autocomplete="off"></div>
+        <div class="stop"><label for="${p}ziel">Ziel</label><input id="${p}ziel" value="${esc(t.ziel || '')}" placeholder="z. B. Bürozentrum" autocomplete="off"></div>
+      </div>
       <label for="${p}fahrgast">Fahrgast / Name</label><input id="${p}fahrgast" value="${esc(t.fahrgast || '')}" placeholder="z. B. Hr. Beispiel" autocomplete="off">
       <div class="grid2">
         <div><label for="${p}kunde">Rechnungskunde (Kürzel)</label><input id="${p}kunde" list="kuerzelList" value="${esc(t.kunde || '')}" placeholder="z. B. ABC" autocomplete="off"></div>
-        <div><label for="${p}brutto">Preis brutto (€)</label><input id="${p}brutto" inputmode="decimal" value="${esc(centInput(t.bruttoCent))}" placeholder="25,00"></div>
+        <div><label for="${p}brutto">Preis brutto</label><div class="money"><input id="${p}brutto" inputmode="decimal" value="${esc(centInput(t.bruttoCent))}" placeholder="25,00"><span>€</span></div></div>
       </div>
       <div class="grid2">
-        <div><label for="${p}mwst">MwSt.-Satz</label><select id="${p}mwst"><option value="7"${mw == 7 ? ' selected' : ''}>7 % (Nahverkehr)</option><option value="19"${mw == 19 ? ' selected' : ''}>19 % (über 50 km)</option></select></div>
-        <div><label for="${p}notiz">Notiz (nicht auf Rechnung)</label><input id="${p}notiz" value="${esc(t.notiz || '')}" autocomplete="off"></div>
+        <div><label>MwSt.-Satz</label><div class="seg">
+          <label><input type="radio" name="${p}mwst" value="7"${mw == 7 ? ' checked' : ''}>7 %<small>bis 50 km</small></label>
+          <label><input type="radio" name="${p}mwst" value="19"${mw == 19 ? ' checked' : ''}>19 %<small>über 50 km</small></label>
+        </div></div>
+        <div><label for="${p}notiz">Notiz (nicht auf Rechnung)</label><input id="${p}notiz" value="${esc(t.notiz || '')}" placeholder="optional" autocomplete="off"></div>
       </div>
+      <div class="calc" id="${p}calc"></div>
       ${kuerzelDatalist()}`;
+  }
+  /* Netto/USt live unter dem Formular anzeigen */
+  function bindTripForm(p) {
+    const upd = () => {
+      const el = $('#' + p + 'calc');
+      if (!el) return;
+      const c = P.parseMoney($('#' + p + 'brutto').value);
+      const r = parseInt(($(`input[name="${p}mwst"]:checked`) || {}).value || S.settings.standardMwst, 10);
+      if (!c) { el.innerHTML = '<span>Preis eingeben – Netto und USt rechnen sich selbst.</span>'; return; }
+      const s = P.splitGross(c, r);
+      el.innerHTML = `<span>Netto ${eur(s.netto)}</span><span>USt ${r} % ${eur(s.ust)}</span><b>${eur(c)}</b>`;
+    };
+    $('#' + p + 'brutto').addEventListener('input', upd);
+    $$(`input[name="${p}mwst"]`).forEach((r) => r.addEventListener('change', upd));
+    upd();
+    return upd;
   }
   function readTripForm(p) {
     const v = (k) => ($('#' + p + k) ? $('#' + p + k).value.trim() : '');
     const bruttoRaw = v('brutto');
     const kunde = v('kunde');
     const r = recipientByKuerzel(kunde);
+    const mw = $(`input[name="${p}mwst"]:checked`);
     return {
       datum: v('datum'), zeit: v('zeit'), start: v('start'), ziel: v('ziel'), fahrgast: v('fahrgast'),
-      kunde: r ? r.kuerzel : kunde,
+      kunde: r ? r.kuerzel : kunde.toUpperCase(),
       bruttoCent: bruttoRaw ? P.parseMoney(bruttoRaw) : null,
-      mwst: parseInt(v('mwst') || S.settings.standardMwst, 10),
+      mwst: parseInt(mw ? mw.value : S.settings.standardMwst, 10),
       notiz: v('notiz')
     };
   }
@@ -238,31 +261,83 @@
     const offen = S.trips.filter((t) => !t.invoiceId && t.kunde).length;
     const last = S.settings.letzteSicherung;
     const needBackup = !Remote.ready && S.trips.length > 0 && (!last || (Date.now() - new Date(last).getTime()) > 14 * 86400000);
+    // Offene Rechnungsfahrten nach Kunde gruppiert
+    const groups = {};
+    S.trips.filter((t) => !t.invoiceId && t.kunde).forEach((t) => {
+      const k = (recipientByKuerzel(t.kunde) || { kuerzel: t.kunde }).kuerzel;
+      (groups[k] = groups[k] || []).push(t);
+    });
+    const keys = Object.keys(groups).sort();
+    const allSum = S.trips.filter((t) => !t.invoiceId && t.kunde).reduce((a, t) => a + (t.bruttoCent || 0), 0);
+    const openPanel = `
+      <section class="panel">
+        <div class="ph"><h2>Offen zur Abrechnung</h2><span class="hint">${offen} Fahrt${offen === 1 ? '' : 'en'} · ${eur(allSum)}</span></div>
+        ${keys.length ? keys.map((k) => {
+          const rs = groups[k].sort(sortTrips);
+          const rec = recipientByKuerzel(k);
+          const sum = rs.reduce((a, t) => a + (t.bruttoCent || 0), 0);
+          return `<div class="grp">
+            <div class="gh"><span><span class="kz">${esc(k)}</span> <span class="gt">${esc(rec ? rec.name : 'Adresse fehlt')}</span></span><span class="gs">${eur(sum)}</span></div>
+            <ul class="rl">${rs.slice(-6).map((t) => `<li><span class="d">${esc(fmtDate(t.datum).slice(0, 6))}</span><span>${esc(t.start)}${t.ziel ? ' – ' + esc(t.ziel) : ''}</span><span class="p">${t.bruttoCent != null ? eur(t.bruttoCent) : '–'}</span></li>`).join('')}
+              ${rs.length > 6 ? `<li class="more"><span></span><span>… und ${rs.length - 6} weitere</span><span></span></li>` : ''}</ul>
+            <button class="btn" data-act="invoiceFor" data-k="${esc(k)}">Rechnung erstellen · ${rs.length} Fahrt${rs.length === 1 ? '' : 'en'}</button>
+          </div>`;
+        }).join('') : '<p class="hint">Keine offenen Rechnungsfahrten.</p>'}
+      </section>`;
     return `
-      <h1>Fahrt erfassen</h1>
       ${!S.settings.firma.name || !S.settings.firma.steuernr ? '<div class="infobox"><b>Willkommen!</b> Bitte trage zuerst unter „Mehr“ deine Firmendaten (Name, Adresse, Steuernummer) und die Bankverbindung ein. Sie erscheinen auf jeder Rechnung. <a href="#" data-act="goSettings">Jetzt eintragen</a></div>' : ''}
       ${needBackup ? `<div class="warnbox">Deine Daten liegen nur auf diesem Gerät. ${last ? 'Die letzte Sicherung ist über 2 Wochen her.' : 'Du hast noch keine Sicherung gemacht.'} <a href="#" data-act="goSettings">Jetzt sichern</a></div>` : ''}
-      <div class="card accent">
-        <h2>Schnell erfassen</h2>
-        <p class="muted small">Tippe die Fahrt in einer Zeile, z. B.<br>„heute 14:30 von Hauptbahnhof nach Biebrich, Frau Müller, 23,50 Euro Rechnung ABC“<br>oder wie im Kalender: „Hotel Kurpark - Bürozentrum, Hr. Beispiel, 25 RE ABC“</p>
-        <textarea id="quickText" placeholder="Fahrt hier eintippen …" rows="2"></textarea>
-        <div class="btns"><button class="btn dark" data-act="quickParse">↓ Ins Formular übernehmen</button></div>
-      </div>
-      <div class="card" id="tripCard">
-        <h2>Neue Fahrt</h2>
-        ${tripForm(ui.tripDraft, 'n_')}
-        <div class="btns"><button class="btn primary block" data-act="saveTrip">Fahrt speichern</button></div>
-      </div>
-      <div class="card">
-        <h2>Kalender-Screenshot</h2>
-        <p class="muted small">Einen oder mehrere Screenshots aus dem Kalender hochladen. <b>Rot markierte</b> Einträge werden als Rechnungsfahrten erkannt und vorausgewählt. Du prüfst alles, bevor es gespeichert wird.</p>
-        <label class="btn dark block" for="shotInput">📷 Screenshot auswählen</label>
-        <input type="file" id="shotInput" accept="image/*" multiple class="hidden">
-      </div>
-      <p class="muted center">${offen} offene Rechnungsfahrt${offen === 1 ? '' : 'en'} · <a href="#" data-act="goFahrten">ansehen</a></p>`;
+      <div class="layout">
+        <div class="col">
+          <section class="panel quick">
+            <div class="ph"><h2>Schnell erfassen</h2><span class="hint">Eine Zeile, wie im Kalender</span></div>
+            <textarea id="quickText" placeholder="Fahrt hier eintippen …" rows="2"></textarea>
+            <div class="ex">Probieren:
+              <button type="button" class="exb">Hotel Kurpark - Bürozentrum, Hr. Beispiel, 25 RE ABC</button>
+              <button type="button" class="exb">heute 14:30 von Hauptbahnhof nach Biebrich, Frau Muster, 23,50 Euro Rechnung ABC</button>
+            </div>
+            <div id="chips" class="ticket" aria-live="polite"></div>
+            <button class="btn primary" data-act="quickParse">Ins Formular übernehmen ↓</button>
+          </section>
+          <section class="panel" id="tripCard">
+            <h2>Neue Fahrt</h2>
+            ${tripForm(ui.tripDraft, 'n_')}
+            <button class="btn primary big" data-act="saveTrip">Fahrt speichern</button>
+          </section>
+          <section class="panel">
+            <div class="ph"><h2>Kalender-Screenshot</h2></div>
+            <p class="hint">Einen oder mehrere Screenshots aus dem Kalender hochladen. <b>Rot markierte</b> Einträge werden als Rechnungsfahrten erkannt und vorausgewählt. Du prüfst alles, bevor es gespeichert wird.</p>
+            <label class="btn" for="shotInput">Screenshot auswählen</label>
+            <input type="file" id="shotInput" accept="image/*" multiple class="hidden">
+          </section>
+        </div>
+        <aside class="col side">${openPanel}</aside>
+      </div>`;
   };
+  const CHIPS = [
+    ['datum', 'Datum', (v) => fmtDate(v)], ['zeit', 'Uhrzeit', (v) => v + ' Uhr'], ['fahrgast', 'Fahrgast', (v) => v], ['kunde', 'Kunde', (v) => v],
+    ['start', 'Start', (v) => v, 'wide'], ['ziel', 'Ziel', (v) => v, 'wide'], ['bruttoCent', 'Preis brutto', (v) => eur(v), 'full price']
+  ];
+  function showChips() {
+    const el = $('#chips');
+    if (!el) return;
+    const txt = $('#quickText').value.trim();
+    if (!txt) { el.innerHTML = ''; el.classList.add('empty'); return; }
+    el.classList.remove('empty');
+    const q = P.parseQuickText(txt, new Date());
+    el.innerHTML = CHIPS.map(([k, l, f, c]) => {
+      const v = q[k];
+      const miss = v == null || v === '';
+      if (miss && k === 'datum') return `<div class="chip def"><i>${l}</i><b>heute</b></div>`;
+      return `<div class="chip ${c || ''} ${miss ? 'miss' : ''}"><i>${l}</i><b>${miss ? 'nicht erkannt' : esc(f(v))}</b></div>`;
+    }).join('');
+  }
   AFTER.erfassen = () => {
     $('#shotInput').addEventListener('change', (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) runOcr(files); });
+    $('#quickText').addEventListener('input', showChips);
+    $$('.exb').forEach((b) => b.addEventListener('click', () => { $('#quickText').value = b.textContent; showChips(); }));
+    showChips();
+    bindTripForm('n_');
   };
 
   VIEWS.fahrten = () => {
@@ -324,11 +399,12 @@
   };
 
   // Rechnung anlegen / bearbeiten
-  function startInvoiceDraft(inv) {
+  function startInvoiceDraft(inv, rec) {
     if (inv) {
       ui.draft = { id: inv.id, nummer: String(inv.nummer), datum: inv.datum, recipientId: inv.empfaenger.id || '', selected: new Set(inv.tripIds), showAll: false };
     } else {
-      ui.draft = { id: null, nummer: String(S.settings.naechsteNr), datum: today(), recipientId: '', selected: new Set(), showAll: false };
+      ui.draft = { id: null, nummer: String(S.settings.naechsteNr), datum: today(), recipientId: rec ? rec.id : '', selected: new Set(), showAll: false };
+      if (rec) S.trips.filter((t) => !t.invoiceId && norm(t.kunde) === norm(rec.kuerzel)).forEach((t) => ui.draft.selected.add(t.id));
     }
     go('rechnung-edit');
   }
@@ -457,7 +533,7 @@
         <p class="muted small">Rechnungsdatum ${fmtDate(inv.datum)} · ${inv.positionen.length} Fahrt${inv.positionen.length === 1 ? '' : 'en'}</p>
         <table class="sum">
           ${rates.map((r) => `<tr><td>Netto (${r} %)</td><td>${eur(t.groups[r].netto)}</td></tr><tr><td>USt ${r} %</td><td>${eur(t.groups[r].ust)}</td></tr>`).join('')}
-          <tr class="total"><td>Gesamt brutto</td><td>${eur(t.brutto)}</td></tr>
+          <tr class="total"><td>Gesamt brutto</td><td><span>${eur(t.brutto)}</span></td></tr>
         </table>
       </div>
       ${!S.settings.firma.name || !S.settings.firma.steuernr ? '<div class="warnbox">Firmenname oder Steuernummer fehlen noch – sie gehören auf jede Rechnung. <a href="#" data-act="goSettings">Jetzt eintragen</a></div>' : ''}
@@ -764,12 +840,18 @@
     const txt = $('#quickText').value.trim();
     if (!txt) return toast('Bitte zuerst eine Fahrt eintippen.', true);
     const q = P.parseQuickText(txt, new Date());
-    const set = (k, v) => { if (v != null && v !== '') $('#n_' + k).value = v; };
+    const set = (k, v) => {
+      if (v == null || v === '') return;
+      const el = $('#n_' + k);
+      el.value = v;
+      el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+    };
     set('datum', q.datum); set('zeit', q.zeit); set('start', q.start); set('ziel', q.ziel); set('fahrgast', q.fahrgast);
     const r = recipientByKuerzel(q.kunde);
     set('kunde', r ? r.kuerzel : (q.kunde || '').toUpperCase());
     if (q.bruttoCent != null) set('brutto', centInput(q.bruttoCent));
     set('notiz', q.notiz);
+    $('#n_brutto').dispatchEvent(new Event('input'));
     $('#tripCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
     toast('Bitte prüfen und dann „Fahrt speichern“.');
   }
@@ -791,11 +873,12 @@
     const inv = t.invoiceId && invoiceById(t.invoiceId);
     openModal(`${modalHead('Fahrt bearbeiten')}
       ${inv ? `<div class="infobox">Diese Fahrt ist in <b>Rechnung ${esc(inv.nummer)}</b>. Änderungen hier landen erst in der Rechnung, wenn du die Rechnung öffnest und neu speicherst.</div>` : ''}
-      <div class="card">${tripForm(t, 'e_')}</div>
+      <div class="panel">${tripForm(t, 'e_')}</div>
       <div class="btns">
         <button class="btn primary" data-act="updateTrip" data-id="${t.id}">Speichern</button>
         ${inv ? '' : `<button class="btn danger" data-act="deleteTrip" data-id="${t.id}">Löschen</button>`}
       </div>`);
+    bindTripForm('e_');
   }
   function updateTrip(id) {
     const t = tripById(id);
@@ -823,6 +906,12 @@
       S.trips = S.trips.filter((x) => x.id !== t.id); save(); closeModal(); render(); toast('Fahrt gelöscht.');
     },
     newInvoice: () => startInvoiceDraft(null),
+    invoiceFor: (el) => {
+      const rec = recipientByKuerzel(el.dataset.k);
+      if (rec) return startInvoiceDraft(null, rec);
+      recipientModal({ kuerzel: el.dataset.k });
+      toast(`Für „${el.dataset.k}“ fehlt noch die Adresse – bitte zuerst anlegen.`);
+    },
     editInvoice: (el) => { closeModal(); startInvoiceDraft(invoiceById(el.dataset.id)); },
     cancelDraft: () => { ui.draft = null; go('rechnungen'); },
     draftAll: () => { draftCandidates().forEach((t) => ui.draft.selected.add(t.id)); render(); },
@@ -890,7 +979,7 @@
     if (fn) fn(el, e);
   });
 
-  $('#brandLogo').innerHTML = window.TaxiLogo.svg({ width: 46, height: 35 });
+
   render();
   initRemote();
 })();
