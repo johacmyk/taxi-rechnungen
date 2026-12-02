@@ -257,10 +257,18 @@
   const VIEWS = {};
   const AFTER = {};
 
+  /* Einrichtungs-Hinweis: verschwindet, sobald alle Pflichtangaben eingetragen sind */
+  function setupHint() {
+    const F = S.settings.firma, B = S.settings.bank;
+    const fehlt = [
+      !F.name && 'Firmenname', !(F.strasse && F.plzOrt) && 'Adresse', !F.steuernr && 'Steuernummer', !B.iban && 'Bankverbindung'
+    ].filter(Boolean);
+    if (!fehlt.length) return '';
+    return `<div class="infobox"><b>Willkommen!</b> Bitte trage unter „Mehr“ noch ein: ${fehlt.join(', ')}. Diese Angaben erscheinen auf jeder Rechnung. <a href="#" data-act="goSettings">Jetzt eintragen</a></div>`;
+  }
+
   VIEWS.erfassen = () => {
     const offen = S.trips.filter((t) => !t.invoiceId && t.kunde).length;
-    const last = S.settings.letzteSicherung;
-    const needBackup = !Remote.ready && S.trips.length > 0 && (!last || (Date.now() - new Date(last).getTime()) > 14 * 86400000);
     // Offene Rechnungsfahrten nach Kunde gruppiert
     const groups = {};
     S.trips.filter((t) => !t.invoiceId && t.kunde).forEach((t) => {
@@ -285,8 +293,7 @@
         }).join('') : '<p class="hint">Keine offenen Rechnungsfahrten.</p>'}
       </section>`;
     return `
-      ${!S.settings.firma.name || !S.settings.firma.steuernr ? '<div class="infobox"><b>Willkommen!</b> Bitte trage zuerst unter „Mehr“ deine Firmendaten (Name, Adresse, Steuernummer) und die Bankverbindung ein. Sie erscheinen auf jeder Rechnung. <a href="#" data-act="goSettings">Jetzt eintragen</a></div>' : ''}
-      ${needBackup ? `<div class="warnbox">Deine Daten liegen nur auf diesem Gerät. ${last ? 'Die letzte Sicherung ist über 2 Wochen her.' : 'Du hast noch keine Sicherung gemacht.'} <a href="#" data-act="goSettings">Jetzt sichern</a></div>` : ''}
+      ${setupHint()}
       <div class="layout">
         <div class="col">
           <section class="panel quick">

@@ -81,9 +81,8 @@
       ['Rechnungs-Nr.', String(inv.nummer)],
       ['Rechnungsdatum', fmtDate(inv.datum)],
       ['Leistungszeitraum', zeitraum],
-      ['Steuernummer', F.steuernr || ''],
-      r.kuerzel ? ['Kunden-Kürzel', r.kuerzel] : null
-    ].filter(Boolean);
+      ['Steuernummer', F.steuernr || '']
+    ];
     const mx = 118, my = 51, mh = 5.6;
     doc.setDrawColor(...LINE); doc.setLineWidth(0.3);
     doc.line(mx, my - 4, mx, my + (info.length - 1) * mh + 1.5);
@@ -185,8 +184,6 @@
     y += 8.4;
     const total = eur(t.brutto);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(19);
-    const tw = doc.getTextWidth(total);
-    doc.setFillColor(...YEL); doc.rect(R - tw - 0.8, y - 2.6, tw + 1.6, 3.6, 'F'); // gelbe Unterstreichung
     doc.setTextColor(...INK); doc.text(total, R, y, { align: 'right' });
     doc.setFontSize(10.5); doc.text('Gesamtbetrag brutto', sx, y);
     y += 14;
@@ -212,7 +209,8 @@
 
     // ---- Fußzeile, Falzmarken und Seitenzahl auf jeder Seite ----
     const pages = doc.getNumberOfPages();
-    const colW = W / 4;
+    // Spaltenbreiten: die Bankspalte ist breiter, damit die IBAN in eine Zeile passt
+    const colWs = [38, 38, 58, 36];
     const foot = [
       [F.name || '', [F.strasse, F.plzOrt].filter(Boolean)],
       ['Kontakt', [F.telefon && 'Tel. ' + F.telefon, F.email].filter(Boolean)],
@@ -225,13 +223,20 @@
       doc.line(0, 105, 4, 105); doc.line(0, 210, 4, 210);
       const fy = 274;
       doc.setDrawColor(...LINE); doc.setLineWidth(0.3); doc.line(L, fy, R, fy);
+      let x = L;
       foot.forEach(([title, lines], i) => {
-        const x = L + i * colW;
+        const cw = colWs[i];
         doc.setFontSize(7.6);
         doc.setFont('helvetica', 'bold'); doc.setTextColor(...INK); doc.text(title, x, fy + 4.6);
         doc.setFont('helvetica', 'normal'); doc.setTextColor(...MUT);
-        const wrapped = [].concat(...lines.map((ln) => doc.splitTextToSize(ln, colW - 3)));
-        wrapped.slice(0, 4).forEach((ln, li) => doc.text(ln, x, fy + 8.4 + li * 3.4));
+        lines.slice(0, 4).forEach((ln, li) => {
+          // IBAN nie umbrechen; notfalls etwas kleiner schreiben
+          let fs = 7.6;
+          while (doc.getTextWidth(ln) > cw - 2 && fs > 6.2) { fs -= 0.2; doc.setFontSize(fs); }
+          doc.text(ln, x, fy + 8.4 + li * 3.4);
+          doc.setFontSize(7.6);
+        });
+        x += cw;
       });
       doc.setFontSize(7.6); doc.setTextColor(...LIGHT);
       doc.text(`Seite ${pg} von ${pages}`, R, 290, { align: 'right' });
