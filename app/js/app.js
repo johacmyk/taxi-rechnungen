@@ -296,7 +296,14 @@
       ${setupHint()}
       <div class="layout">
         <div class="col">
-          <section class="panel quick">
+          <section class="panel quick shot">
+            <div class="ph"><h2>Kalender-Screenshot</h2><span class="hint">Der schnellste Weg</span></div>
+            <p class="hint">Einen oder mehrere Screenshots aus dem Kalender hochladen. <b>Rot markierte</b> Einträge werden als Rechnungsfahrten erkannt und vorausgewählt. Du prüfst alles, bevor es gespeichert wird.</p>
+            <label class="btn primary big" for="shotInput">Screenshot auswählen</label>
+            <input type="file" id="shotInput" accept="image/*" multiple class="hidden">
+          </section>
+          <div class="divider"><span>oder manuell erfassen</span></div>
+          <section class="panel">
             <div class="ph"><h2>Schnell erfassen</h2><span class="hint">Eine Zeile, wie im Kalender</span></div>
             <textarea id="quickText" placeholder="Fahrt hier eintippen …" rows="2"></textarea>
             <div class="ex">Probieren:
@@ -310,12 +317,6 @@
             <h2>Neue Fahrt</h2>
             ${tripForm(ui.tripDraft, 'n_')}
             <button class="btn primary big" data-act="saveTrip">Fahrt speichern</button>
-          </section>
-          <section class="panel">
-            <div class="ph"><h2>Kalender-Screenshot</h2></div>
-            <p class="hint">Einen oder mehrere Screenshots aus dem Kalender hochladen. <b>Rot markierte</b> Einträge werden als Rechnungsfahrten erkannt und vorausgewählt. Du prüfst alles, bevor es gespeichert wird.</p>
-            <label class="btn" for="shotInput">Screenshot auswählen</label>
-            <input type="file" id="shotInput" accept="image/*" multiple class="hidden">
           </section>
         </div>
         <aside class="col side">${openPanel}</aside>
